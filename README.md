@@ -2,6 +2,8 @@
 
 MLOps Training 2026/2027 · Task 3 · Qafza Training
 
+**▶ [Live Dashboard](https://salehmsa.github.io/demos/olist-mlops/)** — pipeline architecture, model evaluation and monitoring at a glance (Arabic / English, dark / light).
+
 Turns the model trained in `notebooks/01`–`06` into a real inference
 service: a Python package, a FastAPI app, data versioning, experiment
 tracking, tests, containers, a CI/CD pipeline, and monitoring
