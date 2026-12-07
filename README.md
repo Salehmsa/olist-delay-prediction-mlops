@@ -94,9 +94,10 @@ pinned exactly (`scikit-learn==1.8.0`, `pandas==2.2.3`, `mlflow==3.16.1`),
 against the real model: `python -m src.training.log_model` (no
 `--allow-placeholder`) registered `models/final_model.pkl` itself, not a
 stand-in — both cases passed, and the full suite (115 tests) still passed
-clean alongside them. It also passes in CI against the dummy model (see
-"Why CI runs on a dummy model" below) — the test never asserts a specific
-value, only that both paths agree, which holds for either model.
+clean alongside them. It also passes in CI, which since Dec 2026 runs
+against the real model pulled from the shared DVC remote (see "Where CI
+gets the model" below) — and the test never asserts a specific value, only
+that both paths agree, so it holds for either model.
 
 **What this proves:** the FastAPI/pipeline plumbing (`create_features()`,
 `preprocess()`, the API/schema layers) doesn't alter what the trained
@@ -123,8 +124,11 @@ wired into the running service end to end — not just present as a file.
 - [x] 2. Notebooks → Python modules (real 42-column feature contract)
 - [x] 3. Logging & error handling
 - [x] 4. Data versioning (DVC) & validation (Great Expectations) —
-      `models/final_model.pkl` DVC-tracked against a local remote,
-      verified with a real add/push/delete/pull round trip (md5-identical);
+      `models/final_model.pkl` DVC-tracked, verified with a real
+      add/push/delete/pull round trip (md5-identical); remote moved in
+      Dec 2026 from a local folder to a shared Backblaze B2 bucket so CI
+      and any fresh clone can `dvc pull` the real artifacts — see
+      "Shared remote: Backblaze B2";
       `data/raw/` (the 9 source Olist CSVs) DVC-tracked the same way,
       added after the fact once its absence from the repo was caught —
       see "Data & artifact versioning" for the honest timeline
@@ -329,8 +333,48 @@ already `.dvc`-tracked in git history — a plain `dvc pull` (see "Fresh
 clone" below) restores both, no special-casing needed for the raw data
 having joined later.
 
+### Shared remote: Backblaze B2 (since Dec 2026)
+
+The remote used to be a local folder (`C:\dvc_storage\olist_model`, see the
+original setup below). That made every result traceable — but only on one
+machine: no CI runner and no other clone could ever `dvc pull`, which is why
+CI used to run on a placeholder model. It now lives in a private Backblaze B2
+bucket, reached through B2's S3-compatible API:
+
+| Setting | Value |
+|---|---|
+| Remote name | `b2` (the default — `[core] remote = b2` in `.dvc/config`) |
+| URL | `s3://salehmsa-olist-dvc/olist` |
+| Endpoint / region | `https://s3.eu-central-003.backblazeb2.com` / `eu-central-003` |
+| Bucket access | Private, encrypted at rest (SSE-B2) |
+| DVC plugin | `pip install "dvc[s3]==3.67.1"` (pinned to the project's DVC version) |
+
+Only the location is committed. Credentials never are — they go in
+`.dvc/config.local`, which DVC's own `.dvc/.gitignore` keeps out of git.
+Access follows least privilege, one application key per consumer, each
+scoped to this one bucket:
+
+| Key | Used by | Access | Stored in |
+|---|---|---|---|
+| read/write | the maintainer's machine (`dvc push`) | Read and Write | `.dvc/config.local` |
+| read-only | GitHub Actions (`dvc pull`) | Read Only | repository secrets `B2_KEY_ID` / `B2_APPLICATION_KEY` |
+
+A leaked CI key can read the model but can never overwrite or delete it.
+
+**Verified, not just configured:** after `dvc push -r b2` (11 files: the
+model, the 9 raw CSVs, and the `data/raw` directory manifest), a brand-new
+`git clone` into an empty folder — no local cache, no access to the old
+folder remote — ran `dvc pull`, got `11 files fetched`, `dvc status` clean,
+`models/final_model.pkl` at 95.3MB, all 9 CSVs, and a SHA-256 of the pulled
+model identical to the original.
+
+### Original setup and day-to-day commands
+
 **First-time setup** (already done once for this repo — skip to "Fresh
-clone" below unless you're re-doing this from scratch):
+clone" below unless you're re-doing this from scratch). Kept as the
+original record: the `local_remote` folder added here was replaced by the
+`b2` remote in Dec 2026 (`dvc remote add -d b2 s3://salehmsa-olist-dvc/olist`
+plus the endpoint/region above, then `dvc remote remove local_remote`):
 
 ```bash
 git init
@@ -381,9 +425,13 @@ hardlink config.
 
 **Fresh clone** (a new machine, or `models/final_model.pkl` / `data/raw/`
 missing after `git clone` — expected, since both are gitignored and
-DVC-managed now):
+DVC-managed now). The bucket is private, so give DVC a B2 application key
+first — `--local` writes it to `.dvc/config.local`, never to git:
 
 ```bash
+pip install "dvc[s3]==3.67.1"
+dvc remote modify --local b2 access_key_id <keyID>
+dvc remote modify --local b2 secret_access_key <applicationKey>
 dvc pull
 ```
 
@@ -620,8 +668,8 @@ passes:
 
 | Job | Runs on | Steps | When |
 |---|---|---|---|
-| `test` | every push and PR against `main` | ruff → `black --check` → pytest (115 tests) | always |
-| `build-and-push` | `needs: test` | build the API image, push to GHCR as `:latest` and `:<commit sha>` | only a real push to `main`, never a PR |
+| `test` | every push and PR against `main` | ruff → `black --check` → `dvc pull` the real model → pytest (115 tests) | always |
+| `build-and-push` | `needs: test` | `dvc pull` the real model → refuse to build if it isn't the real one → build the API image, push to GHCR as `:latest` and `:<commit sha>` | only a real push to `main`, never a PR |
 
 "A failed test must stop the pipeline" is true here for free, not through
 extra config: GitHub Actions stops a job at its first failing step by
@@ -639,48 +687,46 @@ shouldn't publish images regardless.
 
 `ghcr.io/salehmsa/olist-delay-prediction-mlops` — GitHub Container
 Registry, authenticated with the repo's own built-in `GITHUB_TOKEN` (no new
-secret to create or store, consistent with Section 8's "environment
-variables for secrets" — there's simply no secret to manage here at all).
+secret needed for the registry itself). The only stored secrets in this
+workflow are the read-only B2 key used to pull the model — see below.
 The image name is lowercased in its own step because `github.repository`
 evaluates to `Salehmsa/olist-delay-prediction-mlops` — capital S included —
 and GHCR, like every OCI registry, rejects uppercase in image names.
 
-### Why CI runs on a dummy model, and what that means for the published image
+### Where CI gets the model
 
-`models/final_model.pkl` is DVC-tracked (Section 4) against a **local
-folder on your own machine** as its remote — by design, per how Section 4
-was scoped. A GitHub-hosted runner has no way to reach that folder, so
-`dvc pull` isn't an option inside this workflow at all.
+Until Dec 2026 both jobs ran on a placeholder: the DVC remote was a local
+folder no GitHub runner could reach, so CI copied a schema-correct dummy
+over `models/final_model.pkl`, and the image published to GHCR answered
+with that dummy. That gap is closed — CI now pulls the **real** model from
+the shared B2 remote ("Shared remote: Backblaze B2" above):
 
-That would normally be a dead end: `src/inference/model_registry.py` /
-`pipeline.py` resolve a registered model **at import time**, so without
-*something* loadable at `models/final_model.pkl`, `pytest` can't even
-collect the test suite, and the `register`/`api` containers would crash
-the same way at startup.
+- **Credentials:** the read-only key from repository secrets, exposed to
+  DVC as the standard `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`
+  variables that `dvc-s3` reads. GitHub masks them in logs.
+- **Only what's needed:** `dvc pull models/final_model.pkl.dvc` (~95MB).
+  No test reads `data/raw/`, and `.dockerignore` keeps it out of the image,
+  so the ~124MB of raw CSVs is never downloaded in CI.
+- **Downloaded once, not every run:** `.dvc/cache` is kept with
+  `actions/cache`, keyed on the hash of `models/final_model.pkl.dvc`. B2 is
+  only hit when the model actually changes — in the first run, `test`
+  fetched from B2 and `build-and-push` restored the same file from the
+  cache with no second download.
+- **No silent placeholder in a published image:** `build-and-push` checks
+  the file size before building (real model ~95MB, dummy ~27KB) and fails
+  if it is under 10MB, so a registry image always carries the real model.
 
-The fix is `tests/fixtures/ci_dummy_model.pkl` — a tiny (~26KB),
-schema-correct `RandomForestClassifier` (same 42 features, same interface
-as the real model) generated once by
-`tests/fixtures/generate_ci_dummy_model.py` and committed to git directly
-(small enough to not need DVC). Both jobs copy it over
-`models/final_model.pkl` before doing anything else. This is a deliberate
-substitution, not a shortcut, because of how the tests are already written:
-everything under `tests/model/` and `tests/integration/` asserts
-*structural* contracts only — binary classifier, one prediction/probability
-per row, probability in `[0, 1]`, deterministic, handles missing fields —
-never a specific real-model prediction (see the docstring at the top of
-`tests/model/test_predict.py`). The dummy satisfies every one of those
-contracts, so CI genuinely proves the code wires together correctly.
-
-**In plain terms:** the image this workflow publishes to GHCR on every push
-to `main` answers with this placeholder model, not your real DVC-managed
-one — exactly what a stranger would get from `git clone` + `docker build`
-with no `dvc pull` in between, since CI is that exact scenario. To run the
-*real* model, locally or in Docker, `dvc pull` first (see "Data & artifact
-versioning (DVC)" above), then `docker compose up --build` as normal.
-Nothing about this is hidden: `register_if_needed.py`'s own MLflow tags
-(`metrics_source: notebook_06_evaluation` vs `placeholder`) make it obvious
-from the registry alone which model any given run actually used.
+**Fork pull requests** are the one exception, by GitHub's design: secrets
+are never passed to workflows triggered from a fork. There, and only there,
+the `test` job falls back to `tests/fixtures/ci_dummy_model.pkl` (generated
+by `tests/fixtures/generate_ci_dummy_model.py`) and logs a warning. That is
+still a meaningful test: everything under `tests/model/` and
+`tests/integration/` asserts *structural* contracts — binary classifier,
+one prediction/probability per row, probability in `[0, 1]`,
+deterministic, handles missing fields — never a specific real-model
+prediction (see the docstring at the top of `tests/model/test_predict.py`).
+`build-and-push` never runs on a pull request, so the fallback can never
+reach the registry.
 
 ### Pre-commit hooks
 

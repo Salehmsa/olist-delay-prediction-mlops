@@ -2,8 +2,6 @@
     type = "hardlink,symlink,copy"
 [core]
     remote = b2
-['remote "local_remote"']
-    url = C:\dvc_storage\olist_model
 ['remote "b2"']
     url = s3://salehmsa-olist-dvc/olist
     endpointurl = https://s3.eu-central-003.backblazeb2.com
