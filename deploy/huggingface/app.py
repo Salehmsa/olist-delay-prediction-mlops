@@ -1,8 +1,9 @@
 """
 Hugging Face Space entry point: ONE process serving both
   * a Gradio form at /          - for anyone, no key needed
-  * the full REST API           - /docs, /health, /model-info, and
-                                  /predict + /predict/batch (X-API-Key)
+  * the full REST API at /api   - /api/docs, /api/health, /api/model-info,
+                                  /api/predict + /api/predict/batch
+                                  (X-API-Key)
 
 Both paths call the same src.inference.pipeline.run_pipeline() the API and
 the 149-test suite use: same validation, same preprocessors, same model,
@@ -40,10 +41,9 @@ except ImportError:
 # First boot: register the model shipped in models/ (idempotent).
 runpy.run_path("scripts/register_if_needed.py", run_name="__main__")
 
-import gradio as gr  # noqa: E402
-import uvicorn  # noqa: E402
-from fastapi.responses import RedirectResponse  # noqa: E402
 from typing import get_args  # noqa: E402
+
+import gradio as gr  # noqa: E402
 
 from app.main import app  # noqa: E402  - the production FastAPI app
 from src.data.preprocessing import DECISION_THRESHOLD, MODEL_METADATA  # noqa: E402
@@ -110,7 +110,7 @@ with gr.Blocks(title="Olist Delivery Delay Predictor") as demo:
         "# Olist delivery delay predictor\n"
         "Estimates whether a Brazilian e-commerce order will arrive after "
         "its promised date. Same model and pipeline as the production API "
-        f"([`/docs`](/docs)). Held-out test: catches "
+        f"([`/api/docs`](/api/docs)). Held-out test: catches "
         f"**{TEST.get('recall_delayed', 0):.0%}** of real delays, precision "
         f"**{TEST.get('precision_delayed', 0):.0%}** — details and "
         "limitations in the "
@@ -194,16 +194,12 @@ with gr.Blocks(title="Olist Delivery Delay Predictor") as demo:
         label="Try an example",
     )
 
-# The production app answers GET / with {"status": "running"}; on the Space,
-# the root shows the form instead. Every other route is unchanged.
-app.router.routes = [r for r in app.router.routes if getattr(r, "path", None) != "/"]
-app = gr.mount_gradio_app(app, demo, path="/ui")
-
-
-@app.get("/", include_in_schema=False)
-def _root():
-    return RedirectResponse("/ui")
-
-
+# Serving. On Hugging Face, Gradio (and ZeroGPU around it) owns the server
+# on port 7860 - starting a second uvicorn there fails with "address
+# already in use". So Gradio launches as usual, and the production FastAPI
+# app is mounted inside it under /api: same app object, same middleware,
+# same routes, just prefixed (/api/docs, /api/predict, /api/health, ...).
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "7860")))
+    demo.queue().launch(prevent_thread_lock=True)
+    demo.server_app.mount("/api", app)
+    demo.block_thread()

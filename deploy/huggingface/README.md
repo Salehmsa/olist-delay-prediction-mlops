@@ -21,9 +21,9 @@ One process serves two front doors to the same prediction pipeline:
 | | Path | Access |
 |---|---|---|
 | Interactive form | `/` | open |
-| REST API docs | `/docs` | open |
-| Health / model info | `/health`, `/model-info` | open |
-| Predictions | `POST /predict`, `POST /predict/batch` | `X-API-Key` header |
+| REST API docs | `/api/docs` | open |
+| Health / model info | `/api/health`, `/api/model-info` | open |
+| Predictions | `POST /api/predict`, `POST /api/predict/batch` | `X-API-Key` header |
 
 This Space is deployed automatically by GitHub Actions
 (`.github/workflows/deploy-space.yml`) after every green CI run on `main`
