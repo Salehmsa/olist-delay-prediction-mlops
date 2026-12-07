@@ -139,10 +139,10 @@ catch — using the real artifacts Notebook 06 produced, independently
 confirmed above to be `RandomForestClassifier(n_estimators=100,
 random_state=42, n_jobs=-1)`, 42/42 features, loading clean.
 
-**What this doesn't prove:** that `review_missing`'s one-line derivation,
-or the imputer/encoder/scaler's fitted parameters themselves, are a
-bit-exact match to Notebook 05's *original* computation — Notebook 05 (the
-feature-engineering notebook) wasn't available when this test was written,
-only Notebook 06 was. `notebooks/06_model_training_evaluation.ipynb` is
-included in this repo specifically so this claim can be checked against
-its actual source instead of taken on faith — see `notebooks/README.md`.
+**What this doesn't prove:** that the fitted imputer, encoder and scaler
+are correct in themselves — only that the service applies them exactly as
+fitted. They come from `notebooks/05_feature_engineering.ipynb`, which fits
+every one of them on the training set only (`train_df`), so validation and
+test statistics never leak into preprocessing. All six notebooks are in
+`notebooks/` so this can be checked against the source — see
+`notebooks/README.md`.
