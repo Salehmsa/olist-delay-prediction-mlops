@@ -1,4 +1,12 @@
 """
+Since Dec 2026 the model comes from src/training/train.py, which also
+writes models/model_metadata.json (decision threshold + held-out test
+metrics). When that file exists, its numbers are what gets logged, and the
+file itself is logged next to the preprocessing artifacts so the service
+reads the threshold from the same run as the model. KNOWN_METRICS below is
+kept as the historical record of the original Notebook 06 model and is
+only used if no metadata file is present.
+
 Section 5: log the already-trained model (from Notebooks 05/06) into MLflow
 - tracking (params, metrics, artifacts), registry (a version), and a
 "production" alias/stage so the service can load it without ever touching
@@ -19,6 +27,7 @@ Usage (from the project root, inside the activated environment):
 """
 
 import argparse
+import json
 import os
 import warnings
 
@@ -97,11 +106,29 @@ def _loggable_params(model) -> dict:
     return params
 
 
+def _metadata_metrics(config):
+    """Held-out test metrics + threshold written by src/training/train.py,
+    or None when the model predates it (no models/model_metadata.json)."""
+
+    path = config.get("model_metadata_path")
+    if not path or not os.path.exists(path):
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        metadata = json.load(f)
+    metrics = {
+        key: float(value)
+        for key, value in metadata["test_metrics_at_threshold"].items()
+    }
+    metrics["decision_threshold"] = float(metadata["decision_threshold"])
+    return metrics
+
+
 def log_and_register(allow_placeholder: bool = False) -> dict:
     config = load_config()
     mlflow_config = config["mlflow"]
 
-    metrics = KNOWN_METRICS
+    metadata_metrics = _metadata_metrics(config)
+    metrics = metadata_metrics if metadata_metrics is not None else KNOWN_METRICS
     # Whether placeholder metrics actually get used - independent of the
     # allow_placeholder ARGUMENT. register_if_needed.py always calls this
     # with allow_placeholder=True (Section 8) as a safe unattended default,
@@ -134,12 +161,19 @@ def log_and_register(allow_placeholder: bool = False) -> dict:
 
     registered_name = mlflow_config["registered_model_name"]
 
-    with mlflow.start_run(run_name="notebook_05_06_model") as run:
+    if metadata_metrics is not None:
+        source = "src/training/train.py (trained offline, not by this script)"
+        metrics_source = "train_py_test_evaluation"
+    else:
+        source = "Notebooks 05-06 (trained offline, not by this script)"
+        metrics_source = "notebook_06_evaluation"
+
+    with mlflow.start_run(run_name="registered_model") as run:
         mlflow.set_tags(
             {
-                "source": "Notebooks 05-06 (trained offline, not by this script)",
+                "source": source,
                 "metrics_source": (
-                    "placeholder" if using_placeholder else "notebook_06_evaluation"
+                    "placeholder" if using_placeholder else metrics_source
                 ),
             }
         )
@@ -176,6 +210,11 @@ def log_and_register(allow_placeholder: bool = False) -> dict:
             "feature_list_path",
         ):
             mlflow.log_artifact(config[artifact_key], artifact_path="preprocessing")
+
+        # The decision threshold travels with the model it was tuned for.
+        metadata_path = config.get("model_metadata_path")
+        if metadata_path and os.path.exists(metadata_path):
+            mlflow.log_artifact(metadata_path, artifact_path="preprocessing")
 
         run_id = run.info.run_id
 

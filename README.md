@@ -4,65 +4,134 @@ MLOps Training 2026/2027 · Task 3 · Qafza Training
 
 **▶ [Live Dashboard](https://salehmsa.github.io/demos/olist-mlops/)** — pipeline architecture, model evaluation and monitoring at a glance (Arabic / English, dark / light).
 
+## At a glance (Dec 2026)
+
+| | |
+|---|---|
+| **Problem** | Flag Olist orders likely to arrive after the promised date, early enough to act |
+| **Model** | Class-balanced logistic regression, decision threshold 0.564 tuned on validation (F2) |
+| **Result vs. the original model** (held-out test, n=14,472) | recall on delayed orders **9% → 36%**, F2 **0.11 → 0.31**, PR-AUC 0.143 → 0.153 |
+| **Reproducible** | `python -m src.training.train` rebuilds the dataset from DVC-tracked CSVs and retrains; data and model versions live in Backblaze B2 |
+| **Serving** | FastAPI, API-key auth + per-client rate limit, ~44 ms per prediction (was ~350 ms) |
+| **Load test** | 20 concurrent users: p95 **1.4 s** on 1 worker, **0.54 s** on 4 workers, 0 errors (was 14 s with 7% errors) |
+| **Quality gates** | 149 tests, ruff + black, CI pulls the real model and refuses to build an image without it |
+| **Ops** | Docker Compose (API, MLflow, Prometheus, Grafana), drift detection, prediction log, alerts |
+
+```mermaid
+flowchart LR
+    CSV["data/raw (9 CSVs)<br/>DVC → Backblaze B2"] --> TR["src/training/train.py<br/>dataset · split · 4 candidates"]
+    TR -->|runs, metrics| ML[(MLflow)]
+    TR --> M["models/final_model.pkl<br/>+ model_metadata.json<br/>DVC → B2"]
+    M --> CI["GitHub Actions<br/>lint · 149 tests · md5 check"]
+    CI --> IMG["GHCR image<br/>with the real model"]
+    IMG --> API["FastAPI /predict<br/>API key · rate limit"]
+    API --> LOG[(prediction log)]
+    API --> PROM[Prometheus] --> GRAF[Grafana]
+```
+
 Turns the model trained in `notebooks/01`–`06` into a real inference
 service: a Python package, a FastAPI app, data versioning, experiment
 tracking, tests, containers, a CI/CD pipeline, and monitoring
 (Prometheus + Grafana) — all 10 sections of the task are built **and**
 verified end to end on real infrastructure (see "Project status").
 
-Training happens only in the notebooks. This service loads the fitted
-objects Notebooks 05 & 06 saved (imputer, encoder, scaler, model) and never
-re-fits them — Section 5 moved that loading from local `models/*.pkl` files
-to the MLflow Model Registry (see "Before you run anything" below).
+Training happens offline, never inside the service: originally in the
+notebooks, since Dec 2026 in `src/training/train.py` (see "Model
+provenance"). The service loads the fitted imputer, encoder, scaler and
+model from the MLflow Model Registry and never re-fits them (see "Before
+you run anything" below).
 
 ## Model provenance
 
-All five files in `models/` — `encoder.pkl`, `imputer.pkl`, `scaler.pkl`,
-`feature_list.json`, and `final_model.pkl` — are the real, genuine fitted
-artifacts from Notebooks 05/06. `final_model.pkl` is a
-`RandomForestClassifier` (100 estimators, `random_state=42`, `max_features
-="sqrt"`), 42/42 features matching `feature_list.json` exactly, loads
-clean under the pinned `scikit-learn==1.8.0` with zero
-`InconsistentVersionWarning`.
+### Current model (Dec 2026): `src/training/train.py`
 
-**Real evaluation numbers** (Notebook 06's `classification_report` +
-`roc_auc_score` on the held-out test set, n=14472), logged into MLflow by
-`src/training/log_model.py`'s `KNOWN_METRICS`:
+The original model could not be rebuilt or improved from this repository:
+Notebook 01 reads a local SQL Server database, and Notebook 05 cannot be
+re-run top to bottom. `src/training/train.py` now reproduces the whole path
+from the DVC-tracked CSVs in `data/raw/`:
 
-| Metric | Value | Basis |
+1. **Dataset** (Notebooks 01–02): one row per delivered order — orders,
+   customers, and per-order aggregates of payments, items and reviews.
+   Label `is_delayed` = delivered after the estimated date.
+2. **Split** (Notebook 03): chronological 70 / 15 / 15 on
+   `order_purchase_timestamp` — 67,533 / 14,471 / 14,472 orders. The model
+   is always evaluated on orders placed *after* the ones it learned from.
+3. **Features**: the same fitted `imputer.pkl` / `scaler.pkl` /
+   `encoder.pkl` the service uses, applied in the same order. They are not
+   re-fitted, so the 42-column serving contract is unchanged.
+   `tests/unit/test_train_featurizer.py` proves the training features are
+   identical to what the API computes for the same order.
+4. **Candidates**, all logged to MLflow: the original model exactly as
+   Notebook 06 trained it, plus three class-imbalance-aware alternatives.
+5. **Selection** by validation PR-AUC; **threshold** chosen on validation
+   to maximise F2 (a missed delay costs more than a false alarm);
+   **test set** used once, for the chosen model only.
+
+**Reproduction check first.** Retrained by this script, the original
+Random Forest scores on the test set: accuracy 0.926, ROC AUC 0.622,
+precision/recall on delayed orders 0.31 / 0.09 — matching Notebook 06's
+0.93 / 0.61 / 0.31 / 0.08. The dataset is rebuilt faithfully, so the
+comparison below is fair.
+
+**Validation (14,471 orders, 5.3% delayed):**
+
+| Candidate | PR-AUC | ROC AUC | Threshold | Recall (delayed) | Precision (delayed) |
+|---|---|---|---|---|---|
+| `rf_original` (Notebook 06) | 0.209 | 0.740 | 0.150 | 0.529 | 0.177 |
+| `logreg_balanced` ← **selected** | **0.233** | 0.772 | 0.564 | 0.538 | 0.200 |
+| `rf_balanced` | 0.228 | 0.767 | 0.360 | 0.543 | 0.198 |
+| `hgb_balanced` | 0.229 | 0.778 | 0.535 | 0.546 | 0.198 |
+
+**Held-out test (14,472 orders, 6.6% delayed):**
+
+| Metric | Original model (threshold 0.5) | Current model (threshold 0.564) |
 |---|---|---|
-| `accuracy` | 0.93 | overall |
-| `precision` / `recall` / `f1` | 0.63 / 0.54 / 0.55 | macro avg (both classes weighed equally) |
-| `roc_auc` | 0.61 | threshold-independent |
-| `precision_delayed` / `recall_delayed` / `f1_delayed` | 0.31 / 0.08 / 0.13 | class 1 (`is_delayed`) only |
+| Recall, delayed orders | 0.09 | **0.36** |
+| Precision, delayed orders | 0.31 | 0.19 |
+| F2, delayed orders | 0.11 | **0.31** |
+| PR-AUC | 0.143 | 0.153 |
+| ROC AUC | 0.622 | 0.635 |
+| Accuracy | 0.926 | 0.856 |
+| Orders flagged | 2.0% | 12.5% |
 
-**Read honestly, not just reported:** `is_delayed` is heavily imbalanced
-(957 delayed vs 13515 on-time in the test set, ~6.6% positive rate), which
-is exactly why accuracy alone (0.93) is misleading here — the textbook trap
-of reporting accuracy on imbalanced data. The number that actually matters
-for a *delay* predictor is `recall_delayed`: of the delays that really
-happened, the model catches only 8% of them. `roc_auc=0.61` (barely above
-0.50 random) tells the same story from a different angle. This is a real
-limitation of Notebook 06's model, not a bug introduced by this service —
-and out of scope for Task 3 to fix ("no training inside the inference
-pipeline"). Worth stating plainly in any write-up or interview discussion
-of this project rather than leading with the 93% accuracy figure alone.
-See the comment block above `KNOWN_METRICS` in `src/training/log_model.py`
-for the full reasoning behind the macro-avg-vs-weighted-avg choice.
+**Read honestly:**
 
-**Model choice, read honestly:** Notebook 06's own validation-set
-comparison actually scores Logistic Regression slightly *higher* than
-Random Forest on both F1 (0.234 vs 0.224) and ROC AUC (0.765 vs 0.737) —
-sorting that comparison table by F1 puts Logistic Regression first, not
-Random Forest. Random Forest is still the one evaluated on the test set
-and saved (`joblib.dump(rf_model, "artifacts/final_model.pkl")`) — a
-manual choice in the notebook (`# إذا كان Random Forest الأفضل` — "if
-Random Forest is the best"), not a programmatic pick of whichever model
-actually scored highest. The reasoning isn't visible in Notebook 06
-itself, and Task 3's "no training inside the inference pipeline" rule
-means this service serves whatever Notebook 06 actually saved regardless —
-reported here rather than glossed over, same as the `roc_auc=0.61`
-limitation above.
+- The gain is mostly *operating point*, not *discrimination*. Class
+  weighting plus a tuned threshold turn a model that flagged 2% of orders
+  (and missed 91% of delays) into one that flags 12.5% and catches 36%.
+  Ranking quality barely moved (PR-AUC +0.010). Accuracy drops, as it
+  must when you stop predicting "on time" for almost everything.
+- **Validation and test disagree** (ROC AUC 0.77 vs 0.63): the test period
+  (mid-2018) behaves differently from the validation period. This is
+  temporal drift, and it is exactly what the monitoring stack exists to
+  catch in production.
+- **The real ceiling is the features**, not the algorithm: four quite
+  different model families land within 0.005 PR-AUC of each other. The
+  feature set has no delivery-time information (promised delivery window,
+  seller–customer distance, carrier hand-off time) — and `review_score`
+  is only known *after* delivery, so it is not available when a real
+  prediction would need to be made. Redesigning the features is the next
+  lever; it changes the API contract, so it is a separate, deliberate step.
+- The threshold travels with the model: it is stored in
+  `models/model_metadata.json`, logged to the same MLflow run, and applied
+  in `src/inference/predict.py` — never hard-coded in the service.
+
+Retrain: `python -m src.training.train` (writes `models/final_model.pkl`
+and `models/model_metadata.json`), then `dvc add models/final_model.pkl`,
+`dvc push`, `python -m src.training.log_model`, and commit the `.dvc`
+pointer plus the metadata file together.
+
+### Original model (Notebook 06), kept for the record
+
+The first registered model was a `RandomForestClassifier` (100
+estimators, `random_state=42`) trained in Notebook 06: accuracy 0.93, ROC
+AUC 0.61, precision / recall on delayed orders 0.31 / 0.08 (test set,
+n=14,472). Accuracy hid that it caught only 8% of real delays. Notebook
+06's own validation table also ranked Logistic Regression above Random
+Forest (F1 0.234 vs 0.224, ROC AUC 0.765 vs 0.737), yet Random Forest was
+saved by a manual choice. Both problems are what the Dec 2026 pipeline
+above fixes; `KNOWN_METRICS` in `src/training/log_model.py` keeps those
+original numbers.
 
 ### Proof: the pipeline's output matches the notebook's output on the same input
 
@@ -643,7 +712,7 @@ pip install -r requirements-dev.txt   # pytest, pytest-cov, httpx, ruff, black
 pytest
 ```
 
-115 tests across `tests/unit`, `tests/data`, `tests/model`,
+149 tests across `tests/unit`, `tests/data`, `tests/model`,
 `tests/monitoring`, and `tests/integration` — one command, no separate
 server or fixtures to set up by hand (`tests/conftest.py` registers a
 model in MLflow automatically if this is a completely fresh clone). For
@@ -668,7 +737,7 @@ passes:
 
 | Job | Runs on | Steps | When |
 |---|---|---|---|
-| `test` | every push and PR against `main` | ruff → `black --check` → `dvc pull` the real model → pytest (115 tests) | always |
+| `test` | every push and PR against `main` | ruff → `black --check` → `dvc pull` the real model → pytest (149 tests) | always |
 | `build-and-push` | `needs: test` | `dvc pull` the real model → refuse to build if it isn't the real one → build the API image, push to GHCR as `:latest` and `:<commit sha>` | only a real push to `main`, never a PR |
 
 "A failed test must stop the pipeline" is true here for free, not through
@@ -704,7 +773,7 @@ the shared B2 remote ("Shared remote: Backblaze B2" above):
 - **Credentials:** the read-only key from repository secrets, exposed to
   DVC as the standard `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`
   variables that `dvc-s3` reads. GitHub masks them in logs.
-- **Only what's needed:** `dvc pull models/final_model.pkl.dvc` (~95MB).
+- **Only what's needed:** `dvc pull models/final_model.pkl.dvc`.
   No test reads `data/raw/`, and `.dockerignore` keeps it out of the image,
   so the ~124MB of raw CSVs is never downloaded in CI.
 - **Downloaded once, not every run:** `.dvc/cache` is kept with
@@ -712,9 +781,11 @@ the shared B2 remote ("Shared remote: Backblaze B2" above):
   only hit when the model actually changes — in the first run, `test`
   fetched from B2 and `build-and-push` restored the same file from the
   cache with no second download.
-- **No silent placeholder in a published image:** `build-and-push` checks
-  the file size before building (real model ~95MB, dummy ~27KB) and fails
-  if it is under 10MB, so a registry image always carries the real model.
+- **No silent placeholder in a published image:** before building,
+  `build-and-push` checks that `models/final_model.pkl` matches the md5
+  recorded in `models/final_model.pkl.dvc` and is not the CI dummy, and
+  fails otherwise. (It first used a size check; that stopped working when
+  the real model became a ~1.5KB logistic regression.)
 
 **Fork pull requests** are the one exception, by GitHub's design: secrets
 are never passed to workflows triggered from a fork. There, and only there,
@@ -1018,15 +1089,91 @@ sustained long enough to actually trip `HighLatency`'s `for: 5m`.
 Item 10 above is checked on that basis — a real run, on real
 infrastructure, not files that look right.
 
+## Security
+
+`app/security.py`, configured only through environment variables (see
+`.env.example`), so the same image runs locally with zero setup and
+locked down when deployed:
+
+| Control | Setting | Behaviour |
+|---|---|---|
+| API key | `API_KEYS` (comma-separated) | `/predict`, `/predict/batch`, `/monitoring/summary` require `X-API-Key`; missing or wrong key → 401. Keys compared in constant time. Unset → auth OFF, with a warning logged at startup |
+| Rate limit | `RATE_LIMIT_PER_MINUTE` (default 60) | Per client (API key, else IP), rolling 60 s; beyond it → 429 with `Retry-After`. In-process counter: correct for one container, not shared across replicas |
+| CORS | `CORS_ALLOW_ORIGINS` | No CORS headers unless origins are listed, so browsers block cross-origin calls by default |
+| Internal tools | `docker-compose.yml` | MLflow, Prometheus and Grafana ports bound to `127.0.0.1` — reachable from the host only, never from the network |
+
+`/health`, `/model-info` and `/metrics` stay open (health checks and the
+Prometheus scraper). Tested in `tests/integration/test_security.py`.
+
+## Load test
+
+`tests/load/locustfile.py` (Locust; 80% `/predict`, 15% `/predict/batch`
+of 10 orders, 5% `/health`). 20 concurrent users for 60 s against
+uvicorn on a 4-vCPU Linux machine. Raw CSVs in `reports/load/`.
+
+| Run | `/predict` median | `/predict` p95 | Orders/s | Errors |
+|---|---|---|---|---|
+| Before: Great Expectations on every request, 1 worker | 9.5 s | 14 s | ~1.2 | 5 of 71 |
+| After: compiled validation, 1 worker | 0.91 s | **1.4 s** | ~20 | 0 of 562 |
+| After: compiled validation, 4 workers | 0.21 s | **0.54 s** | ~57 | 0 of 1,478 |
+
+What the profiler found and what changed:
+
+1. **Great Expectations took ~90% of every request** in the profiler: it
+   builds a metric graph for all 16 expectations on every call. The rules still live only in the GE suite
+   (`src/validation/expectations.py`); they are now compiled once into
+   plain pandas checks with the same semantics and messages.
+   `tests/unit/test_validation_engines.py` proves both engines give
+   identical results on valid, invalid and random rows.
+   `VALIDATION_ENGINE=great_expectations` switches back. Single request,
+   measured end to end without the profiler: ~350 ms → ~44 ms.
+2. **The prediction log lost rows under load** (`database is locked`):
+   SQLite now runs in WAL mode with a 30 s busy timeout — zero write errors
+   since.
+3. **`config.yaml` was re-parsed on every prediction**: now cached and
+   re-read only when the file changes.
+
+With one worker, latency under 20 users is queueing: one CPU core serves
+~20 orders/s. More workers scale throughput, but Prometheus counters are
+per process, so `/metrics` would show one worker's numbers only. The
+service therefore ships with one worker; scaling out means more replicas
+or `prometheus_client` multiprocess mode, not a flag flip.
+
+Re-run: start the API, then
+`locust -f tests/load/locustfile.py --headless -u 20 -r 5 -t 60s --host http://localhost:8000`
+(set `API_KEY` if the server has `API_KEYS`).
+
+## Deployment: Hugging Face Space
+
+`deploy/huggingface/` holds a ready Docker Space: it starts from the GHCR
+image CI publishes (code + real model, md5-verified), registers the model
+in a local SQLite MLflow store on first boot, and serves on port 7860.
+Verified locally (register → serve → 401 without key → 200 with key);
+not yet published, because creating the Space needs a Hugging Face account.
+
+1. Make the GHCR package public: GitHub → your profile → Packages →
+   `olist-delay-prediction-mlops` → Package settings → Change visibility.
+2. Create a Space (SDK: Docker), upload `deploy/huggingface/Dockerfile`
+   and `deploy/huggingface/README.md` to its root.
+3. Space → Settings → Variables and secrets → add secret `API_KEYS`.
+4. After a new model reaches `main`, Settings → Factory reboot pulls the
+   new image.
+
 ## Known open items
 
 Not blockers, just not resolved yet:
 
-- 5 of the 6 training notebooks (01–05: data loading/cleaning, label
-  creation, EDA, feature engineering) are not yet copied into `notebooks/`.
-  Notebook 06 (model training & evaluation) *is* included now, specifically
-  so `tests/model/test_notebook_parity.py`'s claims can be checked against
-  its actual source — see `notebooks/README.md`.
+- **Features need redesign** (see "Model provenance"): no delivery-time
+  information, and `review_score` is only known after delivery. Changing
+  them changes the API request schema, so it is a planned, separate step.
+- **Live deployment** is prepared (`deploy/huggingface/`) but not yet
+  published.
+- **Training is a script, not yet DVC stages**: `dvc repro` cannot rebuild
+  the model yet; `python -m src.training.train` can.
+- All six training notebooks are now in `notebooks/` (01–05 added Dec
+  2026). Notebook 01 reads a local SQL Server database and Notebook 05
+  contains cells that cannot run in order, which is why
+  `src/training/train.py` exists.
 - Development moved from a Windows machine where Docker Desktop could not
   run at all (its WSL2 backend hit a Group-Policy-restricted logon-type
   error, an IT policy restriction on that account, unrelated to this

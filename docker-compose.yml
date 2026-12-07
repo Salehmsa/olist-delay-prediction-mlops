@@ -35,7 +35,9 @@ services:
       context: .
       dockerfile: Dockerfile.mlflow
     ports:
-      - "5000:5000"
+      # Bound to 127.0.0.1: the registry UI has no login of its own, so it
+      # is reachable from this machine only, never from the network.
+      - "127.0.0.1:5000:5000"
     volumes:
       - mlflow_data:/mlflow_data
     restart: unless-stopped
@@ -62,6 +64,11 @@ services:
       - "8000:8000"
     environment:
       MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+      # app/security.py - empty API_KEYS = auth off (local default, logged
+      # as a warning at startup). Set it in .env before exposing the API.
+      API_KEYS: ${API_KEYS:-}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-60}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-}
     depends_on:
       mlflow:
         condition: service_healthy
@@ -74,7 +81,7 @@ services:
   prometheus:
     image: prom/prometheus:v3.14.0
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"  # local only - Prometheus has no login
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
@@ -86,7 +93,9 @@ services:
   grafana:
     image: grafana/grafana:13.2.2
     ports:
-      - "3000:3000"
+      # Local only: with the admin/admin zero-setup default below, Grafana
+      # must not be reachable from the network.
+      - "127.0.0.1:3000:3000"
     environment:
       # Zero-setup default, same pattern as MLFLOW_TRACKING_URI above -
       # override via .env for anything beyond local/training use (see

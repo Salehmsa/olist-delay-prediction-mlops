@@ -27,13 +27,20 @@ branch, which registers one the same way `log_model.py --allow-placeholder`
 would if you ran it by hand.
 """
 
-import mlflow
-import pytest
-from mlflow.exceptions import MlflowException
-from mlflow.tracking import MlflowClient
+import os
 
-from src.schemas.request_schema import OrderRequest
-from src.utils.config_loader import load_config
+# The suite sends far more than 60 prediction requests per minute from one
+# client; the per-client rate limit (app/security.py) is exercised on its
+# own in tests/integration/test_security.py with a low limit.
+os.environ.setdefault("RATE_LIMIT_PER_MINUTE", "1000000")
+
+import mlflow  # noqa: E402
+import pytest  # noqa: E402
+from mlflow.exceptions import MlflowException  # noqa: E402
+from mlflow.tracking import MlflowClient  # noqa: E402
+
+from src.schemas.request_schema import OrderRequest  # noqa: E402
+from src.utils.config_loader import load_config  # noqa: E402
 
 _config = load_config()
 _mlflow_config = _config["mlflow"]

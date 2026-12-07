@@ -15,6 +15,11 @@ encoder_path: models/encoder.pkl
 scaler_path: models/scaler.pkl
 imputer_path: models/imputer.pkl
 feature_list_path: models/feature_list.json
+# Written by src/training/train.py next to final_model.pkl: the decision
+# threshold the service applies to P(delayed), plus the evaluation that
+# chose it. Logged into the same MLflow run as the model, so a registered
+# version and its threshold can never drift apart.
+model_metadata_path: models/model_metadata.json
 
 # Section 5: experiment tracking + model registry. SQLite backend, not the
 # plain local file store — MLflow's Model Registry (registering a version,

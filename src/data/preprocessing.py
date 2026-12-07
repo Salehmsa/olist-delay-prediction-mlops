@@ -25,6 +25,18 @@ scaler = joblib.load(_preprocessing_dir / "scaler.pkl")
 with open(_preprocessing_dir / "feature_list.json", "r", encoding="utf-8") as f:
     FEATURE_LIST = json.load(f)
 
+# Decision threshold for P(is_delayed), chosen on the validation set by
+# src/training/train.py and logged with the model (model_metadata.json).
+# A registry entry from before Dec 2026 has no metadata file - those models
+# were evaluated at the sklearn default, so 0.5 keeps their behaviour.
+_metadata_file = _preprocessing_dir / "model_metadata.json"
+if _metadata_file.exists():
+    with open(_metadata_file, "r", encoding="utf-8") as f:
+        MODEL_METADATA = json.load(f)
+else:
+    MODEL_METADATA = {}
+DECISION_THRESHOLD = float(MODEL_METADATA.get("decision_threshold", 0.5))
+
 # Recovered from the fitted objects' own feature_names_in_ rather than
 # retyped by hand. NUMERIC_COLUMNS and SCALED_COLUMNS are deliberately kept
 # separate rather than assumed identical: the imputer only needs columns

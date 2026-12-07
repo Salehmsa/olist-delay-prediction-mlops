@@ -1,0 +1,137 @@
+{
+  "selected_model": "logreg_balanced",
+  "estimator": "LogisticRegression",
+  "decision_threshold": 0.5636280116788843,
+  "threshold_rule": "max F2 on the validation set",
+  "selection_rule": "max validation PR-AUC",
+  "trained_at_utc": "2026-12-07T12:52:10+00:00",
+  "rows": {
+    "train": 67533,
+    "validation": 14471,
+    "test": 14472
+  },
+  "test_metrics_at_threshold": {
+    "pr_auc": 0.15339355090067425,
+    "roc_auc": 0.634715790458452,
+    "accuracy": 0.8562741846323936,
+    "precision_delayed": 0.190292333149476,
+    "recall_delayed": 0.3605015673981191,
+    "f1_delayed": 0.2490974729241877,
+    "f2_delayed": 0.3057968445311115,
+    "flagged_rate": 0.12527639579878386
+  },
+  "test_metrics_at_0.5": {
+    "pr_auc": 0.15339355090067425,
+    "roc_auc": 0.634715790458452,
+    "accuracy": 0.8269071310116086,
+    "precision_delayed": 0.16435385949696443,
+    "recall_delayed": 0.3960292580982236,
+    "f1_delayed": 0.23230156297885382,
+    "f2_delayed": 0.30893381154222366,
+    "flagged_rate": 0.1593421779988944
+  },
+  "baseline_rf_original_test_metrics_at_0.5": {
+    "pr_auc": 0.1428827326074058,
+    "roc_auc": 0.6221247648129657,
+    "accuracy": 0.9264787175234936,
+    "precision_delayed": 0.312280701754386,
+    "recall_delayed": 0.09299895506792058,
+    "f1_delayed": 0.143317230273752,
+    "f2_delayed": 0.10819353270119135,
+    "flagged_rate": 0.019693200663349918
+  },
+  "validation": {
+    "rf_original": {
+      "threshold": 0.15,
+      "at_0.5": {
+        "pr_auc": 0.209441443126769,
+        "roc_auc": 0.7397680552037604,
+        "accuracy": 0.9400870706931104,
+        "precision_delayed": 0.3649425287356322,
+        "recall_delayed": 0.16429495472186287,
+        "f1_delayed": 0.22658340767172166,
+        "f2_delayed": 0.18459302325581395,
+        "flagged_rate": 0.02404809619238477
+      },
+      "at_tuned": {
+        "pr_auc": 0.209441443126769,
+        "roc_auc": 0.7397680552037604,
+        "accuracy": 0.8437564784741898,
+        "precision_delayed": 0.17736339982653945,
+        "recall_delayed": 0.5291073738680466,
+        "f1_delayed": 0.26567067229620006,
+        "f2_delayed": 0.3788440163023342,
+        "flagged_rate": 0.15935318913689447
+      }
+    },
+    "logreg_balanced": {
+      "threshold": 0.5636280116788843,
+      "at_0.5": {
+        "pr_auc": 0.2327843772299341,
+        "roc_auc": 0.7719977628673376,
+        "accuracy": 0.8306267707829452,
+        "precision_delayed": 0.17606177606177606,
+        "recall_delayed": 0.5899094437257438,
+        "f1_delayed": 0.2711864406779661,
+        "f2_delayed": 0.4012671594508976,
+        "flagged_rate": 0.17897864694907056
+      },
+      "at_tuned": {
+        "pr_auc": 0.2327843772299341,
+        "roc_auc": 0.7719977628673376,
+        "accuracy": 0.8601340612259001,
+        "precision_delayed": 0.19971195391262603,
+        "recall_delayed": 0.538163001293661,
+        "f1_delayed": 0.2913165266106443,
+        "f2_delayed": 0.40193236714975844,
+        "flagged_rate": 0.14394305853085482
+      }
+    },
+    "rf_balanced": {
+      "threshold": 0.36030220673576174,
+      "at_0.5": {
+        "pr_auc": 0.22830957966673765,
+        "roc_auc": 0.7674660770488587,
+        "accuracy": 0.9008361550687582,
+        "precision_delayed": 0.2518740629685157,
+        "recall_delayed": 0.4346701164294955,
+        "f1_delayed": 0.31893687707641194,
+        "f2_delayed": 0.37957523723452324,
+        "flagged_rate": 0.09218436873747494
+      },
+      "at_tuned": {
+        "pr_auc": 0.22830957966673765,
+        "roc_auc": 0.7674660770488587,
+        "accuracy": 0.8583373643839403,
+        "precision_delayed": 0.19839395370807747,
+        "recall_delayed": 0.5433376455368694,
+        "f1_delayed": 0.2906574394463668,
+        "f2_delayed": 0.40314839700518335,
+        "flagged_rate": 0.1462925851703407
+      }
+    },
+    "hgb_balanced": {
+      "threshold": 0.5351620229763197,
+      "at_0.5": {
+        "pr_auc": 0.2290733208890606,
+        "roc_auc": 0.7777001940019383,
+        "accuracy": 0.8414760555593946,
+        "precision_delayed": 0.18352059925093633,
+        "recall_delayed": 0.5705045278137129,
+        "f1_delayed": 0.2777078085642317,
+        "f2_delayed": 0.4012738853503185,
+        "flagged_rate": 0.16605625043189828
+      },
+      "at_tuned": {
+        "pr_auc": 0.2290733208890606,
+        "roc_auc": 0.7777001940019383,
+        "accuracy": 0.8575081196876512,
+        "precision_delayed": 0.19784341303328645,
+        "recall_delayed": 0.5459249676584734,
+        "f1_delayed": 0.2904335856847901,
+        "f2_delayed": 0.40382775119617226,
+        "flagged_rate": 0.14739824476539284
+      }
+    }
+  }
+}

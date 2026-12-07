@@ -1,10 +1,12 @@
 import time
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
 
+from app.security import cors_origins, log_security_posture, require_api_key
 from src.inference.model_registry import MODEL_VERSION_INFO
 from src.inference.pipeline import MODEL_VERSION, run_pipeline
 from src.monitoring.drift import compute_drift_report
@@ -25,6 +27,17 @@ config = load_config()
 app = FastAPI(
     title=config["api"]["title"],
 )
+
+# Dec 2026 hardening - see app/security.py. CORS is only added when origins
+# are explicitly configured; otherwise browsers block cross-origin calls.
+if cors_origins():
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins(),
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", "X-API-Key"],
+    )
+log_security_posture()
 
 # Section 10, bullet 1: "expose metrics for the service - request count,
 # latency, error rate". Instrumentator gives the generic RED metrics for
@@ -160,7 +173,7 @@ def model_info():
     return MODEL_VERSION_INFO
 
 
-@app.get("/monitoring/summary")
+@app.get("/monitoring/summary", dependencies=[Depends(require_api_key)])
 def monitoring_summary():
     """
     Section 10: a human-readable complement to /metrics - the same
@@ -179,7 +192,11 @@ def monitoring_summary():
     }
 
 
-@app.post("/predict", response_model=PredictionResponse)
+@app.post(
+    "/predict",
+    response_model=PredictionResponse,
+    dependencies=[Depends(require_api_key)],
+)
 def predict_single(request: OrderRequest):
     """
     Section 7: one order in, one prediction out. All the actual work -
@@ -202,7 +219,11 @@ def predict_single(request: OrderRequest):
     )
 
 
-@app.post("/predict/batch", response_model=BatchPredictionResponse)
+@app.post(
+    "/predict/batch",
+    response_model=BatchPredictionResponse,
+    dependencies=[Depends(require_api_key)],
+)
 def predict_batch(request: BatchPredictionRequest):
     """
     Section 7: many orders in, one result per order out - each order run

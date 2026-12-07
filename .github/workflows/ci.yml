@@ -20,7 +20,7 @@
 #   B2_KEY_ID / B2_APPLICATION_KEY; dvc-s3 reads them through the
 #   standard AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY variables.
 #   Only the model is pulled: no test reads data/raw/, and .dockerignore
-#   keeps data/raw/ out of the image, so each pull is ~95MB, not ~214MB.
+#   keeps data/raw/ out of the image, so the raw CSVs are never downloaded.
 #   The DVC cache is kept with actions/cache, keyed on the hash of
 #   models/final_model.pkl.dvc, so B2 is only hit when the model changes.
 #
@@ -119,13 +119,17 @@ jobs:
         run: dvc pull models/final_model.pkl.dvc
 
       - name: Refuse to build without the real model
-        # The real model is ~95MB; the CI dummy is ~27KB. Anything under
-        # 10MB means the wrong file is in the build context - fail loudly
-        # rather than publish an image that serves a placeholder.
+        # The file must be byte-identical to the version recorded in
+        # models/final_model.pkl.dvc (md5), and must not be the CI dummy -
+        # fail loudly rather than publish an image serving a placeholder.
+        # (A size check no longer works: since Dec 2026 the real model is
+        # a ~1.5KB logistic regression, smaller than the dummy forest.)
         run: |
-          size=$(stat -c%s models/final_model.pkl)
-          echo "models/final_model.pkl: ${size} bytes"
-          test "$size" -gt 10000000
+          expected=$(grep -m1 'md5:' models/final_model.pkl.dvc | awk '{print $NF}')
+          actual=$(md5sum models/final_model.pkl | awk '{print $1}')
+          echo "models/final_model.pkl md5 expected=${expected} actual=${actual}"
+          test "$expected" = "$actual"
+          ! cmp -s models/final_model.pkl tests/fixtures/ci_dummy_model.pkl
 
       - name: Compute a lowercase image name
         # GHCR (like every OCI registry) requires lowercase - github.repository

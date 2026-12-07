@@ -49,6 +49,9 @@ def _db_path() -> Path:
     return path
 
 
+_initialised: set = set()
+
+
 @contextmanager
 def _connect():
     """
@@ -59,9 +62,22 @@ def _connect():
     normally - nothing partial is ever persisted.
     """
 
-    conn = sqlite3.connect(_db_path(), timeout=5)
+    path = _db_path()
+    if not path.exists():
+        _initialised.discard(str(path))
+    conn = sqlite3.connect(path, timeout=30)
     try:
-        conn.executescript(_SCHEMA)
+        # Dec 2026, from the load test: with the default rollback journal,
+        # concurrent requests failed with "database is locked" and those
+        # predictions were silently missing from the drift log. WAL lets
+        # readers and the single writer proceed together; synchronous=NORMAL
+        # is the standard pairing (durable across app crashes, one fsync per
+        # checkpoint instead of per insert).
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        if str(path) not in _initialised:
+            conn.executescript(_SCHEMA)
+            _initialised.add(str(path))
         yield conn
         conn.commit()
     finally:

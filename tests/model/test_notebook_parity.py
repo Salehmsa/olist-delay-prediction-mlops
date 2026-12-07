@@ -61,7 +61,7 @@ model, not a stand-in.
 import pandas as pd
 import pytest
 
-from src.data.preprocessing import encoder, imputer, scaler
+from src.data.preprocessing import DECISION_THRESHOLD, encoder, imputer, scaler
 from src.inference.input_builder import build_input_dataframe
 from src.inference.pipeline import model, run_pipeline
 from src.schemas.request_schema import OrderRequest
@@ -106,8 +106,11 @@ def _hand_wired_prediction(order: OrderRequest):
     # with the module under test.
     model_ready = combined[list(model.feature_names_in_)]
 
-    prediction = model.predict(model_ready)
+    # The class is the registered decision threshold applied to
+    # P(delayed) - the rule src/training/train.py chose and logged with the
+    # model - not model.predict()'s built-in 0.5 cut-off.
     probability = model.predict_proba(model_ready)[:, 1]
+    prediction = (probability >= DECISION_THRESHOLD).astype(int)
 
     return int(prediction[0]), float(probability[0])
 
