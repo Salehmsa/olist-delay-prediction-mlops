@@ -22,6 +22,21 @@ os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
 
 import runpy  # noqa: E402
 
+# Hugging Face now runs free Gradio Spaces only on ZeroGPU hardware, which
+# expects at least one @spaces.GPU function at startup. This service needs
+# no GPU (a logistic regression on 42 features), so the declaration below
+# is an empty placeholder; every prediction runs on CPU. Outside a
+# ZeroGPU Space the `spaces` package is absent and this is skipped.
+try:
+    import spaces
+
+    @spaces.GPU
+    def _zerogpu_placeholder():
+        return None
+
+except ImportError:
+    pass
+
 # First boot: register the model shipped in models/ (idempotent).
 runpy.run_path("scripts/register_if_needed.py", run_name="__main__")
 
