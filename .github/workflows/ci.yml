@@ -1,40 +1,37 @@
 # Section 9: CI/CD.
 #
-#   test            lint (ruff) -> format check (black) -> pytest, on
-#                    every push and pull request against main. Any failed
-#                    step stops the job immediately (GitHub Actions'
-#                    default - no continue-on-error anywhere below), which
-#                    is what blocks build-and-push from ever running on a
-#                    broken commit.
+#   test            lint (ruff) -> format check (black) -> fetch model
+#                    -> pytest, on every push and pull request against
+#                    main. Any failed step stops the job immediately
+#                    (no continue-on-error anywhere below), which is what
+#                    blocks build-and-push from ever running on a broken
+#                    commit.
 #   build-and-push   needs: test - only starts if every step above
-#                    succeeded. Builds the API image and pushes it to
-#                    GitHub Container Registry, tagged :latest and by
-#                    commit SHA. Runs only on an actual push to main, not
-#                    on pull requests (a PR from a fork couldn't push
-#                    images anyway, and untrusted branches shouldn't).
+#                    succeeded. Builds the API image WITH THE REAL MODEL
+#                    and pushes it to GitHub Container Registry, tagged
+#                    :latest and by commit SHA. Runs only on an actual
+#                    push to main, never on pull requests.
 #
-# Why both jobs need a "CI dummy model" step - not the real
-# models/final_model.pkl: that file is DVC-managed (Section 4) against a
-# LOCAL folder on Saleh's own machine as its remote - unreachable from this
-# runner. src/inference/model_registry.py and src/inference/pipeline.py
-# both resolve a registered model AT IMPORT TIME (see tests/conftest.py's
-# own docstring), so without *something* loadable at models/final_model.pkl,
-# pytest collection itself crashes before a single test runs, and the
-# register/api services would crash the same way at container startup.
-# tests/fixtures/generate_ci_dummy_model.py builds a tiny (27KB), schema-
-# correct binary classifier for exactly this - every test in tests/model/
-# and tests/integration/ already asserts structural contracts (binary
-# classifier, one prediction per row, probability in [0, 1], deterministic)
-# rather than specific real-model predictions, by design (see that test
-# file's own docstring), so the dummy satisfies all of them. This is a
-# deliberate, common MLOps split, not a workaround: CI verifies the CODE
-# wires together correctly; the REAL model is only ever used where its
-# actual DVC remote is reachable - locally, or in Docker built locally -
-# following the README's normal "Data & artifact versioning" + "Run with
-# Docker" flow. Anyone pulling the image this workflow publishes gets a
-# working service end to end, just answering with a placeholder model
-# rather than the genuine trained one, and that's stated here on purpose
-# rather than left to be discovered.
+# Where the model comes from (updated Dec 2026):
+#   models/final_model.pkl is DVC-tracked. Its remote is Backblaze B2
+#   (bucket salehmsa-olist-dvc, see .dvc/config), replacing the earlier
+#   local-folder remote that no runner could reach. CI authenticates with
+#   a READ-ONLY B2 application key stored as the repository secrets
+#   B2_KEY_ID / B2_APPLICATION_KEY; dvc-s3 reads them through the
+#   standard AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY variables.
+#   Only the model is pulled: no test reads data/raw/, and .dockerignore
+#   keeps data/raw/ out of the image, so each pull is ~95MB, not ~214MB.
+#   The DVC cache is kept with actions/cache, keyed on the hash of
+#   models/final_model.pkl.dvc, so B2 is only hit when the model changes.
+#
+# Fallback - pull requests from forks:
+#   GitHub never passes secrets to workflows triggered from a fork. In
+#   that case only, the test job uses tests/fixtures/ci_dummy_model.pkl
+#   (tiny, schema-correct) so the code is still linted and tested. Every
+#   test in tests/model/ and tests/integration/ asserts structural
+#   contracts, not specific predictions, so it passes with either model.
+#   build-and-push never runs on pull requests, so a published image
+#   always carries the real model.
 
 name: CI/CD
 
@@ -44,9 +41,15 @@ on:
   pull_request:
     branches: [main]
 
+env:
+  DVC_VERSION: "3.67.1"
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -59,6 +62,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
+          pip install "dvc[s3]==${DVC_VERSION}"
 
       - name: Lint (ruff)
         run: ruff check .
@@ -66,8 +70,21 @@ jobs:
       - name: Format check (black)
         run: black --check .
 
-      - name: Provide the CI-only dummy model (see file header above)
-        run: cp tests/fixtures/ci_dummy_model.pkl models/final_model.pkl
+      - name: Restore DVC cache
+        uses: actions/cache@v4
+        with:
+          path: .dvc/cache
+          key: dvc-model-${{ hashFiles('models/final_model.pkl.dvc') }}
+
+      - name: Fetch the real model (dummy model only on fork PRs)
+        run: |
+          if [ -n "$AWS_ACCESS_KEY_ID" ]; then
+            dvc pull models/final_model.pkl.dvc
+          else
+            echo "::warning::B2 secrets not available (pull request from a fork) - using the CI dummy model"
+            cp tests/fixtures/ci_dummy_model.pkl models/final_model.pkl
+          fi
+          ls -l models/final_model.pkl
 
       - name: Tests (pytest)
         run: pytest -v
@@ -79,11 +96,36 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Provide the CI-only dummy model (see file header above)
-        run: cp tests/fixtures/ci_dummy_model.pkl models/final_model.pkl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install DVC
+        run: pip install "dvc[s3]==${DVC_VERSION}"
+
+      - name: Restore DVC cache
+        uses: actions/cache@v4
+        with:
+          path: .dvc/cache
+          key: dvc-model-${{ hashFiles('models/final_model.pkl.dvc') }}
+
+      - name: Fetch the real model
+        run: dvc pull models/final_model.pkl.dvc
+
+      - name: Refuse to build without the real model
+        # The real model is ~95MB; the CI dummy is ~27KB. Anything under
+        # 10MB means the wrong file is in the build context - fail loudly
+        # rather than publish an image that serves a placeholder.
+        run: |
+          size=$(stat -c%s models/final_model.pkl)
+          echo "models/final_model.pkl: ${size} bytes"
+          test "$size" -gt 10000000
 
       - name: Compute a lowercase image name
         # GHCR (like every OCI registry) requires lowercase - github.repository
