@@ -95,7 +95,7 @@ after delivery. Full evaluation: [docs/model.md](docs/model.md).
 
 ## About
 
-Built as Task 3 of the Qafza Training MLOps program (2026/2027), then
-extended. Data: [Olist Brazilian E-Commerce dataset](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
+An end-to-end MLOps project: from training notebooks to a reproducible,
+tested, secured and monitored service, deployed live by CI. Data: [Olist Brazilian E-Commerce dataset](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
 (CC BY-NC-SA 4.0). Author: **Saleh Mahbub** — [GitHub](https://github.com/Salehmsa) ·
 [Portfolio](https://salehmsa.github.io).

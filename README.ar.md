@@ -78,8 +78,8 @@ docker compose up --build     # API :8000 · MLflow :5000 · Prometheus :9090 ·
 
 ## عن المشروع
 
-بُني ضمن المهمة 3 من برنامج MLOps في Qafza Training (2026/2027)، ثم طُوِّر.
-البيانات: [مجموعة بيانات Olist للتجارة الإلكترونية البرازيلية](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
+مشروع MLOps متكامل: من دفاتر التدريب إلى خدمة قابلة لإعادة الإنتاج، ومختبرة،
+ومؤمّنة، ومراقَبة، تُنشر حيّةً تلقائيًا عبر CI. البيانات: [مجموعة بيانات Olist للتجارة الإلكترونية البرازيلية](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
 (CC BY-NC-SA 4.0). المؤلف: **صالح محبوب** — [GitHub](https://github.com/Salehmsa) ·
 [معرض الأعمال](https://salehmsa.github.io).
 
