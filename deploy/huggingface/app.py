@@ -202,7 +202,10 @@ with gr.Blocks(title="Olist Delivery Delay Predictor") as demo:
 # app is mounted inside it under /api: same app object, same middleware,
 # same routes, just prefixed (/api/docs, /api/predict, /api/health, ...).
 if __name__ == "__main__":
-    demo.queue().launch(prevent_thread_lock=True)
+    # ssr_mode=False: on Spaces Gradio defaults to server-side rendering
+    # (GRADIO_SSR_MODE=true), which puts a Node server in front of Python
+    # that only forwards Gradio's own routes - /api/* never reached FastAPI.
+    demo.queue().launch(prevent_thread_lock=True, ssr_mode=False)
     # Inserted FIRST: Gradio registers catch-all page routes, and Starlette
     # serves the first route whose path matches - appended at the end,
     # /api/* would be answered by Gradio's HTML page (GET) or a 405 (POST).
