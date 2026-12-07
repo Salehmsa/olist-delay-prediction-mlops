@@ -1145,19 +1145,38 @@ Re-run: start the API, then
 
 ## Deployment: Hugging Face Space
 
-`deploy/huggingface/` holds a ready Docker Space: it starts from the GHCR
-image CI publishes (code + real model, md5-verified), registers the model
-in a local SQLite MLflow store on first boot, and serves on port 7860.
-Verified locally (register → serve → 401 without key → 200 with key);
-not yet published, because creating the Space needs a Hugging Face account.
+One Space, one process, two front doors to the same `run_pipeline()`:
 
-1. Make the GHCR package public: GitHub → your profile → Packages →
-   `olist-delay-prediction-mlops` → Package settings → Change visibility.
-2. Create a Space (SDK: Docker), upload `deploy/huggingface/Dockerfile`
-   and `deploy/huggingface/README.md` to its root.
-3. Space → Settings → Variables and secrets → add secret `API_KEYS`.
-4. After a new model reaches `main`, Settings → Factory reboot pulls the
-   new image.
+| | Path | Access |
+|---|---|---|
+| Interactive Gradio form (for anyone) | `/` | open |
+| REST API docs | `/docs` | open |
+| Health, model info | `/health`, `/model-info` | open |
+| Predictions | `POST /predict`, `POST /predict/batch` | `X-API-Key` |
+
+`deploy/huggingface/app.py` registers the model in a local SQLite MLflow
+store on first boot, imports the production FastAPI app unchanged, and
+mounts the Gradio form on it. Form predictions go through the same
+validation, threshold and prediction log as API calls, so they also show up
+in `/metrics` and the drift report.
+
+**Deployed by CI, never by hand:** `.github/workflows/deploy-space.yml`
+runs after every green `CI/CD` run on `main`. It pulls the model from DVC,
+verifies its md5, assembles the Space from this repository, creates the
+Space if it does not exist, sets the `API_KEYS` secret, and replaces the
+Space's files. Repository secrets it needs: `HF_TOKEN` (write),
+`SPACE_API_KEYS`, plus the B2 read-only key CI already uses.
+
+Why Gradio and not a Docker Space: Docker Spaces now require a paid plan;
+the Gradio SDK runs this same FastAPI app for free. The GHCR image remains
+the portable artifact for any Docker host. The Space uses a newer FastAPI
+(required by Gradio) and `prometheus-fastapi-instrumentator` 8.x (7.1.0
+crashes on mounted sub-apps); the full test suite passes on both
+combinations.
+
+Verified locally before publishing: `/` → form, `/docs`, `/health`,
+`/model-info` → 200; `/predict` → 401 without key, 200 with it; form
+predictions logged and counted in `/metrics`.
 
 ## Known open items
 
@@ -1166,8 +1185,8 @@ Not blockers, just not resolved yet:
 - **Features need redesign** (see "Model provenance"): no delivery-time
   information, and `review_score` is only known after delivery. Changing
   them changes the API request schema, so it is a planned, separate step.
-- **Live deployment** is prepared (`deploy/huggingface/`) but not yet
-  published.
+- **The demo runs on free Space hardware**, which sleeps when idle: the
+  first request after a pause takes longer while it wakes up.
 - **Training is a script, not yet DVC stages**: `dvc repro` cannot rebuild
   the model yet; `python -m src.training.train` can.
 - All six training notebooks are now in `notebooks/` (01–05 added Dec

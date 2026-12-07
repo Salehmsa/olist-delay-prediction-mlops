@@ -1,0 +1,17 @@
+# Hugging Face Space runtime. Gradio itself is installed by the Space
+# (README.md: sdk_version), and it requires a newer FastAPI than the
+# repository's requirements.txt pins, so the web stack is unpinned here.
+# Everything that touches the model stays pinned exactly as in
+# requirements.txt - the pickled model and preprocessors were built with
+# these versions. The 149-test suite also passes on this combination.
+pandas==2.2.3
+numpy==1.26.4
+scikit-learn==1.8.0
+joblib==1.4.2
+pyyaml==6.0.2
+great_expectations==1.23.1
+mlflow==3.16.1
+fastapi
+uvicorn[standard]
+# 7.1.0 (requirements.txt) crashes on mounted sub-apps such as Gradio.
+prometheus-fastapi-instrumentator>=8.1.0

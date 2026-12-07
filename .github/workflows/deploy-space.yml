@@ -1,0 +1,92 @@
+# Deploys the Hugging Face Space after every GREEN CI run on main.
+#
+# The Space is a build artifact, not a second source tree: this job
+# assembles it from this repository (app/, src/, config/, scripts/, the
+# model pulled from DVC and verified by md5, and deploy/huggingface/) and
+# replaces the Space's files with exactly that. Nothing is edited on the
+# Space by hand.
+#
+# Secrets (repository -> Settings -> Secrets and variables -> Actions):
+#   HF_TOKEN            Hugging Face access token with WRITE permission
+#   SPACE_API_KEYS      value of API_KEYS inside the Space (protects
+#                       /predict and /predict/batch; the demo form is open)
+#   B2_KEY_ID / B2_APPLICATION_KEY   read-only DVC remote key (already used
+#                       by ci.yml)
+
+name: Deploy Space
+
+on:
+  workflow_run:
+    workflows: ["CI/CD"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  DVC_VERSION: "3.67.1"
+  SPACE_ID: Salehmsa/olist-delay-api
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      SPACE_API_KEYS: ${{ secrets.SPACE_API_KEYS }}
+      DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The exact commit CI just verified, not whatever main is now.
+          ref: ${{ env.DEPLOY_SHA }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: pip install "dvc[s3]==${DVC_VERSION}" "huggingface_hub>=0.30"
+
+      - name: Fetch the real model and verify it
+        run: |
+          dvc pull models/final_model.pkl.dvc
+          expected=$(grep -m1 'md5:' models/final_model.pkl.dvc | awk '{print $NF}')
+          actual=$(md5sum models/final_model.pkl | awk '{print $1}')
+          echo "md5 expected=${expected} actual=${actual}"
+          test "$expected" = "$actual"
+
+      - name: Assemble the Space
+        run: |
+          mkdir -p space/models space/logs
+          cp -r app src config scripts space/
+          cp models/*.pkl models/*.json space/models/
+          cp deploy/huggingface/app.py deploy/huggingface/requirements.txt deploy/huggingface/README.md space/
+          touch space/logs/.gitkeep
+          find space -name __pycache__ -prune -exec rm -rf {} +
+          find space -type f | sort
+
+      - name: Create or update the Space
+        run: |
+          python - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          space = os.environ["SPACE_ID"]
+          api.create_repo(space, repo_type="space", space_sdk="gradio", exist_ok=True)
+          if os.environ.get("SPACE_API_KEYS"):
+              api.add_space_secret(space, "API_KEYS", os.environ["SPACE_API_KEYS"])
+          api.upload_folder(
+              folder_path="space",
+              repo_id=space,
+              repo_type="space",
+              delete_patterns=["*"],
+              commit_message=f"Deploy {os.environ['DEPLOY_SHA'][:7]} from GitHub Actions",
+          )
+          print(f"https://huggingface.co/spaces/{space}")
+          PY

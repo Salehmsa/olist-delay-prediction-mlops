@@ -1,27 +1,33 @@
 ---
-title: Olist Delivery Delay API
+title: Olist Delivery Delay Predictor
 emoji: 🚚
 colorFrom: blue
 colorTo: green
-sdk: docker
-app_port: 7860
+sdk: gradio
+sdk_version: 6.33.0
+python_version: "3.12"
+app_file: app.py
 pinned: false
 license: mit
-short_description: FastAPI service predicting late Olist deliveries
+short_description: Predict late Olist deliveries - demo UI + REST API
 ---
 
-# Olist Delivery Delay Prediction API
+# Olist Delivery Delay Predictor
 
 Live deployment of
-[Salehmsa/olist-delay-prediction-mlops](https://github.com/Salehmsa/olist-delay-prediction-mlops):
-a FastAPI service that estimates the probability that a Brazilian
-e-commerce order arrives after its promised date.
+[Salehmsa/olist-delay-prediction-mlops](https://github.com/Salehmsa/olist-delay-prediction-mlops).
+One process serves two front doors to the same prediction pipeline:
 
-- Interactive docs: `/docs`
-- Health: `/health` (open) · Model in use: `/model-info` (open)
-- Predictions: `POST /predict`, `POST /predict/batch` — require the
-  `X-API-Key` header.
+| | Path | Access |
+|---|---|---|
+| Interactive form | `/` | open |
+| REST API docs | `/docs` | open |
+| Health / model info | `/health`, `/model-info` | open |
+| Predictions | `POST /predict`, `POST /predict/batch` | `X-API-Key` header |
 
-Synthetic requests only: the model was trained on the public Olist
-dataset (CC BY-NC-SA 4.0). Source, training pipeline, evaluation and
-monitoring are documented in the GitHub repository.
+This Space is deployed automatically by GitHub Actions
+(`.github/workflows/deploy-space.yml`) after every green CI run on `main`
+— do not edit files here; change them in the GitHub repository.
+
+Trained on the public Olist dataset (CC BY-NC-SA 4.0). Evaluation,
+limitations and monitoring are documented in the GitHub repository.
