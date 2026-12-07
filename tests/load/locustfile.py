@@ -1,7 +1,7 @@
 """
 Load test for the prediction API (Dec 2026).
 
-Not part of the pytest suite (pytest.ini only collects test_*.py files):
+Not part of the pytest suite (pytest only collects test_*.py files):
 it drives a RUNNING server. Example, against a local uvicorn:
 
     locust -f tests/load/locustfile.py --headless -u 20 -r 5 -t 60s \\

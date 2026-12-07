@@ -143,6 +143,6 @@ random_state=42, n_jobs=-1)`, 42/42 features, loading clean.
 or the imputer/encoder/scaler's fitted parameters themselves, are a
 bit-exact match to Notebook 05's *original* computation — Notebook 05 (the
 feature-engineering notebook) wasn't available when this test was written,
-only Notebook 06 was. `notebooks/06_Model Training  Evaluation.ipynb` is
+only Notebook 06 was. `notebooks/06_model_training_evaluation.ipynb` is
 included in this repo specifically so this claim can be checked against
 its actual source instead of taken on faith — see `notebooks/README.md`.

@@ -83,7 +83,6 @@ olist_mlops_task3_phase1/
 │                         src/training/log_model.py only; the running
 │                         service loads everything through MLflow instead
 ├── .dvc/                 DVC's own config + internal cache/state
-├── .dvcignore
 ├── mlflow.db             created on first `log_model.py` run — MLflow's
 │                          SQLite tracking + registry store, LOCAL dev only;
 │                          inside Docker this is superseded by the mlflow
@@ -148,11 +147,8 @@ olist_mlops_task3_phase1/
 │   │                           its own throwaway SQLite DB (13 tests)
 │   └── integration/           API routes + the pipeline, end to end —
 │                               including /metrics and /monitoring/summary
-├── pytest.ini
-├── ruff.toml                 excludes notebooks/ from lint — a training
-│                             artifact kept for lineage, not source; keeps
-│                             the pre-commit ruff hook (--fix) from
-│                             rewriting notebook cells at commit time too
+├── pyproject.toml           pytest + ruff settings (ruff skips notebooks/,
+│                             which are kept as a record, not source)
 ├── requirements.txt         runtime dependencies, pinned
 ├── requirements-dev.txt     + test / lint / format tooling
 ├── Dockerfile               the API image — multi-stage, non-root, healthcheck

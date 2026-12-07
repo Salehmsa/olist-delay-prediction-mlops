@@ -7,7 +7,7 @@ notebook's output on the same input").
 
 **Included here:**
 
-- `06_Model Training  Evaluation.ipynb` — trains the baseline (Dummy),
+- `06_model_training_evaluation.ipynb` — trains the baseline (Dummy),
   Logistic Regression, and Random Forest models on the pre-engineered
   `train_features.parquet` / `validation_features.parquet` /
   `test_features.parquet`, compares them, evaluates the selected model

@@ -1,0 +1,14 @@
+# Tool configuration only (this project is not packaged).
+
+[tool.pytest.ini_options]
+# Put the project root on sys.path so `import src...` / `import app...`
+# resolve from any directory, without conftest hacks or an editable install.
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-v --strict-markers"
+
+[tool.ruff]
+# Notebooks are kept as a historical record of the analysis, not as
+# production source, so they are not linted (and pre-commit's ruff --fix
+# never rewrites them).
+exclude = ["notebooks"]
