@@ -43,6 +43,8 @@ runpy.run_path("scripts/register_if_needed.py", run_name="__main__")
 
 from typing import get_args  # noqa: E402
 
+from starlette.routing import Mount  # noqa: E402
+
 import gradio as gr  # noqa: E402
 
 from app.main import app  # noqa: E402  - the production FastAPI app
@@ -201,5 +203,8 @@ with gr.Blocks(title="Olist Delivery Delay Predictor") as demo:
 # same routes, just prefixed (/api/docs, /api/predict, /api/health, ...).
 if __name__ == "__main__":
     demo.queue().launch(prevent_thread_lock=True)
-    demo.server_app.mount("/api", app)
+    # Inserted FIRST: Gradio registers catch-all page routes, and Starlette
+    # serves the first route whose path matches - appended at the end,
+    # /api/* would be answered by Gradio's HTML page (GET) or a 405 (POST).
+    demo.server_app.router.routes.insert(0, Mount("/api", app=app))
     demo.block_thread()
